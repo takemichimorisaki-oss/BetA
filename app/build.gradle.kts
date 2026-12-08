@@ -1,4 +1,8 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.util.Base64
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
   alias(libs.plugins.android.application)
@@ -142,4 +146,81 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+abstract class EnsureDebugKeystoreTask @Inject constructor(
+  private val execOperations: ExecOperations
+) : DefaultTask() {
+  @get:Internal
+  abstract val keystoreFileProperty: RegularFileProperty
+
+  @get:Internal
+  abstract val base64FileProperty: RegularFileProperty
+
+  @TaskAction
+  fun ensureKeystore() {
+    val keystoreFile = keystoreFileProperty.get().asFile
+    if (keystoreFile.exists()) return
+
+    keystoreFile.parentFile?.mkdirs()
+    val base64File = base64FileProperty.get().asFile
+    if (base64File.exists() && base64File.length() > 0L) {
+      val decoded = runCatching {
+        val encoded = base64File.readText(Charsets.UTF_8).replace("\\s+".toRegex(), "")
+        Base64.getDecoder().decode(encoded)
+      }.getOrNull()
+      if (decoded != null && decoded.isNotEmpty()) {
+        keystoreFile.writeBytes(decoded)
+        logger.lifecycle("Generated debug.keystore from debug.keystore.base64 at ${keystoreFile.absolutePath}")
+        return
+      }
+    }
+
+    val javaHome = System.getProperty("java.home")
+    val keytoolExe =
+      listOf("bin/keytool.exe", "bin/keytool")
+        .map { File(javaHome, it) }
+        .firstOrNull { it.exists() }
+        ?.absolutePath ?: "keytool"
+
+    execOperations.exec {
+      commandLine(
+        keytoolExe,
+        "-genkeypair",
+        "-keystore",
+        keystoreFile.absolutePath,
+        "-storepass",
+        "android",
+        "-keypass",
+        "android",
+        "-alias",
+        "androiddebugkey",
+        "-keyalg",
+        "RSA",
+        "-keysize",
+        "2048",
+        "-validity",
+        "10000",
+        "-dname",
+        "CN=Android Debug,O=Android,C=US"
+      )
+    }
+    logger.lifecycle("Generated missing debug.keystore automatically at ${keystoreFile.absolutePath}")
+  }
+}
+
+val ensureDebugKeystore by tasks.registering(EnsureDebugKeystoreTask::class) {
+  keystoreFileProperty.set(rootProject.layout.projectDirectory.file("debug.keystore"))
+  base64FileProperty.set(rootProject.layout.projectDirectory.file("debug.keystore.base64"))
+  onlyIf { !keystoreFileProperty.get().asFile.exists() }
+}
+
+tasks.matching {
+  it.name == "preDebugBuild" ||
+    it.name == "validateSigningDebug" ||
+    it.name == "validateSigningDebugAndroidTest" ||
+    it.name == "packageDebug" ||
+    it.name == "signDebugBundle"
+}.configureEach {
+  dependsOn(ensureDebugKeystore)
 }
