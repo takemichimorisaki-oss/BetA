@@ -30,7 +30,7 @@ jobs:
       - name: Preparar google-services.json
         env:
         
-        run: "${{ secrets.GOOGLE_SERVICES_JSON_B64 }}" | base64 -d > app/google-services.json
+       run: "${{ secrets.GOOGLE_SERVICES_JSON_B64 }}" | base64 -d > app/google-services.json
         
               if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
                 printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
