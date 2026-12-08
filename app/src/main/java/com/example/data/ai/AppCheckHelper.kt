@@ -18,33 +18,45 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val app = FirebaseApp.getApps(context).firstOrNull()
+            ?: FirebaseApp.initializeApp(context)
+        if (app == null) {
+            AppDiagnosticLogger.error(
+                TAG,
+                "FirebaseApp.initializeApp() devolvió null: falta app/google-services.json al compilar el APK (no existen google_app_id / google_api_key en recursos)."
+            )
+            return
         }
-        val app = FirebaseApp.getInstance()
+
         AppDiagnosticLogger.info(
             TAG,
             "Firebase inicializado: projectId=${app.options.projectId}, appId=${app.options.applicationId}, package=${context.packageName}, debug=${BuildConfig.DEBUG}"
         )
 
         if (BuildConfig.DEBUG) {
+            val persistenceKey = app.persistenceKey
+            val prefs = context.getSharedPreferences(
+                "$DEBUG_STORE_PREFIX$persistenceKey",
+                Context.MODE_PRIVATE
+            )
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
 
             if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = app.persistenceKey
-                val prefs = context.getSharedPreferences(
-                    "$DEBUG_STORE_PREFIX$persistenceKey",
-                    Context.MODE_PRIVATE
-                )
                 // Synchronous commit() is required before installing DebugAppCheckProviderFactory.
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
                 AppDiagnosticLogger.info(TAG, "App Check debug token inyectado desde Intent y guardado con commit().")
             } else {
+                val existingSecret = prefs.getString(DEBUG_SECRET_KEY, null)
+                val secretInfo = if (!existingSecret.isNullOrBlank()) {
+                    " DebugSecret actual del dispositivo: $existingSecret"
+                } else {
+                    ""
+                }
                 AppDiagnosticLogger.warn(
                     TAG,
-                    "APK Debug sin extra FIREBASE_APPCHECK_DEBUG_TOKEN (normal al abrir directo en celular; requiere token de depuración registrado en Firebase Console o APK Release con reCAPTCHA)."
+                    "APK Debug sin extra FIREBASE_APPCHECK_DEBUG_TOKEN (normal al abrir directo en celular; requiere token de depuración registrado en Firebase Console o APK Release con reCAPTCHA).$secretInfo"
                 )
             }
 
@@ -53,19 +65,16 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             )
             AppDiagnosticLogger.info(TAG, "DebugAppCheckProviderFactory instalado.")
 
-            // Non-blocking diagnostic check to surface real App Check errors in logs
+            // Non-blocking diagnostic check to surface real App Check errors and device DebugSecret in logs
             FirebaseAppCheck.getInstance().getAppCheckToken(false)
                 .addOnSuccessListener { result ->
                     val tokenPreview = result.token.take(12)
                     AppDiagnosticLogger.info(TAG, "App Check token obtenido correctamente (prefijo=$tokenPreview...).")
                 }
                 .addOnFailureListener { err ->
-                    val storedSecret = context.getSharedPreferences(
-                        "$DEBUG_STORE_PREFIX${app.persistenceKey}",
-                        Context.MODE_PRIVATE
-                    ).getString(DEBUG_SECRET_KEY, null)
+                    val storedSecret = prefs.getString(DEBUG_SECRET_KEY, null)
                     val secretHint = if (!storedSecret.isNullOrBlank()) {
-                        " DebugSecret local del dispositivo: $storedSecret"
+                        " Registra este DebugSecret en Firebase Console -> App Check -> Tokens de depuración: $storedSecret"
                     } else ""
                     AppDiagnosticLogger.error(
                         TAG,

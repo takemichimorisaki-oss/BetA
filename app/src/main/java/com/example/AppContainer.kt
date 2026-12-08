@@ -17,7 +17,7 @@ class AppContainer(context: Context) {
     val dao: SenseiDao by lazy { database.senseiDao() }
     val preferences: PreferencesRepository by lazy { PreferencesRepository(appContext) }
     val networkMonitor: NetworkMonitor by lazy { NetworkMonitor(appContext) }
-    val aiService: SenseiAiService by lazy { SenseiAiService() }
+    val aiService: SenseiAiService by lazy { SenseiAiService(appContext) }
     val pdfVault: PdfVaultManager by lazy { PdfVaultManager(appContext, dao, aiService) }
     val ttsManager: SenseiTtsManager by lazy { SenseiTtsManager(appContext) }
     val backupManager: BackupManager by lazy { BackupManager(appContext, dao, preferences) }

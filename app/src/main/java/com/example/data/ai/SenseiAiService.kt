@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import android.content.Context
 import android.graphics.Bitmap
 import com.example.data.local.StudyQuestionEntity
 import com.example.data.util.AppDiagnosticLogger
@@ -10,6 +11,7 @@ import com.example.model.EvaluationFeedback
 import com.example.model.InteractiveVideoStep
 import com.example.model.InteractiveVisualGuide
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.APINotConfiguredException
@@ -80,7 +82,23 @@ data class GeneratedQuestionDraft(
     val sourceHint: String
 )
 
-class SenseiAiService {
+class SenseiAiService(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    private fun ensureFirebaseReady() {
+        val existing = FirebaseApp.getApps(appContext).firstOrNull()
+        if (existing == null) {
+            val initialized = FirebaseApp.initializeApp(appContext)
+            if (initialized == null) {
+                val msg = "Default FirebaseApp no está inicializado: este APK se compiló sin app/google-services.json (faltan google_app_id / google_api_key)."
+                AppDiagnosticLogger.error(TAG, msg)
+                throw IllegalStateException(msg)
+            }
+            AppDiagnosticLogger.info(TAG, "FirebaseApp inicializado antes de usar Firebase.ai (${initialized.options.projectId}).")
+            configureAppCheck(appContext, null)
+        }
+    }
 
     private val batchSchema = Schema.obj(
         properties = mapOf(
@@ -162,17 +180,20 @@ class SenseiAiService {
         level: ThinkingLevel,
         schema: Schema,
         maxTokens: Int = 4096
-    ): GenerativeModel = Firebase.ai.generativeModel(
-        modelName = modelName,
-        generationConfig = generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = schema
-            maxOutputTokens = maxTokens
-            thinkingConfig = thinkingConfig {
-                thinkingLevel = level
+    ): GenerativeModel {
+        ensureFirebaseReady()
+        return Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+                maxOutputTokens = maxTokens
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             }
-        }
-    )
+        )
+    }
 
     private val primaryBatchModel by lazy {
         createJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, batchSchema, maxTokens = 8192)
@@ -196,6 +217,7 @@ class SenseiAiService {
     }
 
     private val imageModel by lazy {
+        ensureFirebaseReady()
         Firebase.ai.generativeModel(
             modelName = "gemini-nano-banana-2.1",
             generationConfig = generationConfig {
@@ -241,6 +263,8 @@ class SenseiAiService {
         val detailTag = AppDiagnosticLogger.describeThrowable(e).take(140)
 
         return when {
+            "default firebaseapp" in fullMsg || "not initialized" in fullMsg || "google-services.json" in fullMsg ->
+                "Firebase no está inicializado en este APK ($detailTag). Falta incluir el archivo real app/google-services.json al compilar en GitHub."
             e is TimeoutCancellationException || e is RequestTimeoutException || "timeout" in fullMsg || "timed out" in fullMsg ->
                 "El servidor tardó demasiado en responder. Tu progreso local está a salvo; puedes reintentar este lote."
             "app check" in fullMsg || "appcheck" in fullMsg || "attestation" in fullMsg || "403" in fullMsg || e is PermissionMissingException ->
@@ -274,6 +298,7 @@ class SenseiAiService {
         operationName: String,
         block: suspend (GenerativeModel) -> T
     ): T {
+        ensureFirebaseReady()
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
@@ -587,6 +612,7 @@ class SenseiAiService {
 
     suspend fun generateDiagramImage(conceptTitle: String, conceptSummary: String): Result<Bitmap> {
         return try {
+            ensureFirebaseReady()
             val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
                 val prompt = "Clean high-contrast educational infographic diagram on dark navy background (#0F172A) with cyan (#38BDF8) and gold (#F59E0B) nodes explaining: $conceptTitle. Core idea: $conceptSummary. Crisp minimal arrows, structured visual hierarchy, modern technical textbook illustration."
                 val response = imageModel.generateContent(prompt)
