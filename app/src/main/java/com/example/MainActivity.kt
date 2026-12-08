@@ -44,6 +44,7 @@ import com.example.data.ai.configureAppCheck
 import com.example.model.StudyMode
 import com.example.ui.SenseiViewModel
 import com.example.ui.components.CreateTopicDialog
+import com.example.ui.components.DiagnosticLogsDialog
 import com.example.ui.components.OfflineCapabilitiesDialog
 import com.example.ui.components.PersonalityAndVoiceSheet
 import com.example.ui.screens.BackupAndSettingsScreen
@@ -91,6 +92,7 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
     var showPersonalitySheet by remember { mutableStateOf(false) }
     var showNewTopicDialog by remember { mutableStateOf(false) }
     var showConnectivityDialog by remember { mutableStateOf(false) }
+    var showDiagnosticLogsDialog by remember { mutableStateOf(false) }
 
     val topics by viewModel.topics.collectAsStateWithLifecycle()
     val selectedTopicIds by viewModel.selectedTopicIds.collectAsStateWithLifecycle()
@@ -106,6 +108,8 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
     val ttsActiveMessageId by viewModel.ttsActiveMessageId.collectAsStateWithLifecycle()
     val ttsReady by viewModel.ttsReady.collectAsStateWithLifecycle()
     val ttsError by viewModel.ttsError.collectAsStateWithLifecycle()
+    val ttsActiveVoiceLabel by viewModel.ttsActiveVoiceLabel.collectAsStateWithLifecycle()
+    val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
     val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
     val exportPreview by viewModel.exportPreview.collectAsStateWithLifecycle()
@@ -124,6 +128,7 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
             preferences = preferences,
             ttsReady = ttsReady,
             ttsError = ttsError,
+            activeVoiceLabel = ttsActiveVoiceLabel,
             onSelectPersonality = viewModel::setPersonality,
             onSetProfanityIntensity = viewModel::setProfanityIntensity,
             onSelectVoiceProfile = viewModel::setVoiceProfile,
@@ -138,6 +143,14 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
                 )
             },
             onDismiss = { showPersonalitySheet = false }
+        )
+    }
+
+    if (showDiagnosticLogsDialog) {
+        DiagnosticLogsDialog(
+            logs = diagnosticLogs,
+            onClearLogs = viewModel::clearDiagnosticLogs,
+            onDismiss = { showDiagnosticLogsDialog = false }
         )
     }
 
@@ -239,6 +252,7 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
                             onLoadViewerPage = viewModel::loadPdfViewerPage,
                             onClosePdfViewer = viewModel::closePdfViewer,
                             onOpenNewTopicDialog = { showNewTopicDialog = true },
+                            onOpenDiagnosticLogs = { showDiagnosticLogsDialog = true },
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -284,6 +298,7 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
                             onExportBackup = viewModel::exportBackup,
                             onRestoreBackup = viewModel::restoreBackup,
                             onOpenPersonalitySheet = { showPersonalitySheet = true },
+                            onOpenDiagnosticLogs = { showDiagnosticLogsDialog = true },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

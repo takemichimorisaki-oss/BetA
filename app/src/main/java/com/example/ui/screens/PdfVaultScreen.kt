@@ -96,6 +96,7 @@ fun PdfVaultScreen(
     onLoadViewerPage: (Int) -> Unit,
     onClosePdfViewer: () -> Unit,
     onOpenNewTopicDialog: () -> Unit,
+    onOpenDiagnosticLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var pendingImportUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -396,6 +397,14 @@ fun PdfVaultScreen(
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Reintentar lote")
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenDiagnosticLogs,
+                                    modifier = Modifier.testTag("view_logs_${pdf.id}")
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Ver registros")
                                 }
                             }
                             OutlinedButton(onClick = { editTopicsForPdf = item }) {

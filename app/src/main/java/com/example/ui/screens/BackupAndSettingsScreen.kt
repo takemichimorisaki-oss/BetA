@@ -65,6 +65,7 @@ fun BackupAndSettingsScreen(
     onExportBackup: (uri: Uri, includePdfFiles: Boolean) -> Unit,
     onRestoreBackup: (uri: Uri) -> Unit,
     onOpenPersonalitySheet: () -> Unit,
+    onOpenDiagnosticLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var includePdfsInExport by remember { mutableStateOf(false) }
@@ -288,6 +289,12 @@ fun BackupAndSettingsScreen(
                     )
                     OutlinedButton(onClick = onOpenPersonalitySheet, modifier = Modifier.fillMaxWidth()) {
                         Text("Configurar Personalidad IA y Voces TTS")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenDiagnosticLogs,
+                        modifier = Modifier.fillMaxWidth().testTag("open_diagnostic_logs_button")
+                    ) {
+                        Text("Ver registros de diagnóstico")
                     }
                 }
             }

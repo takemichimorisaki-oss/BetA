@@ -1,8 +1,8 @@
 package com.example.data.ai
 
 import android.graphics.Bitmap
-import android.util.Log
 import com.example.data.local.StudyQuestionEntity
+import com.example.data.util.AppDiagnosticLogger
 import com.example.model.AiPersonality
 import com.example.model.ComparisonItem
 import com.example.model.DiagramNode
@@ -12,14 +12,22 @@ import com.example.model.InteractiveVisualGuide
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.APINotConfiguredException
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ContentBlockedException
 import com.google.firebase.ai.type.ImageConfig
 import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.InvalidAPIKeyException
+import com.google.firebase.ai.type.PermissionMissingException
+import com.google.firebase.ai.type.PromptBlockedException
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.SerializationException
 import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ServiceDisabledException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
@@ -39,7 +47,7 @@ private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val IMAGE_TIMEOUT_MS = 60_000L
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403|404)\\b")
 private val TRANSIENT_PHRASES = listOf(
     "unavailable",
     "overloaded",
@@ -167,10 +175,10 @@ class SenseiAiService {
     )
 
     private val primaryBatchModel by lazy {
-        createJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, batchSchema, maxTokens = 6144)
+        createJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, batchSchema, maxTokens = 8192)
     }
     private val fallbackBatchModel by lazy {
-        createJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, batchSchema, maxTokens = 6144)
+        createJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, batchSchema, maxTokens = 8192)
     }
 
     private val primaryEvalModel by lazy {
@@ -199,55 +207,95 @@ class SenseiAiService {
         )
     }
 
+    private fun collectFullErrorText(e: Throwable): String {
+        return generateSequence(e) { it.cause }
+            .take(5)
+            .mapNotNull { it.message }
+            .joinToString(" | ")
+            .lowercase()
+    }
+
     fun isTransientAiFailure(e: Throwable): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException || e is TimeoutCancellationException) {
             return true
         }
-        val msg = e.message.orEmpty().lowercase()
-        if ("app check" in msg || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) {
+        if (e is InvalidAPIKeyException || e is ServiceDisabledException ||
+            e is APINotConfiguredException || e is PermissionMissingException
+        ) {
             return false
         }
-        if (e is ServerException || TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) {
+        val fullMsg = collectFullErrorText(e)
+        if ("app check" in fullMsg || "appcheck" in fullMsg || "attestation" in fullMsg ||
+            NON_TRANSIENT_HTTP_REGEX.containsMatchIn(fullMsg)
+        ) {
+            return false
+        }
+        if (e is ServerException || TRANSIENT_HTTP_REGEX.containsMatchIn(fullMsg)) {
             return true
         }
-        return TRANSIENT_PHRASES.any { it in msg }
+        return TRANSIENT_PHRASES.any { it in fullMsg }
     }
 
     fun toFriendlySpanishError(e: Throwable): String {
-        val msg = e.message.orEmpty().lowercase()
+        val fullMsg = collectFullErrorText(e)
+        val detailTag = AppDiagnosticLogger.describeThrowable(e).take(140)
+
         return when {
-            e is TimeoutCancellationException || "timeout" in msg || "timed out" in msg ->
+            e is TimeoutCancellationException || e is RequestTimeoutException || "timeout" in fullMsg || "timed out" in fullMsg ->
                 "El servidor tardó demasiado en responder. Tu progreso local está a salvo; puedes reintentar este lote."
-            "app check" in msg || "403" in msg ->
-                "Error de verificación de seguridad de la app (App Check). Revisa la configuración e intenta de nuevo."
-            "503" in msg || "unavailable" in msg || "overloaded" in msg || "high demand" in msg ->
-                "El servicio de IA tiene alta demanda temporal en este momento. Guardamos el avance logrado; reintenta el lote más tarde."
-            "429" in msg || "quota" in msg || "rate limit" in msg ->
+            "app check" in fullMsg || "appcheck" in fullMsg || "attestation" in fullMsg || "403" in fullMsg || e is PermissionMissingException ->
+                "Firebase App Check rechazó esta compilación ($detailTag). Si instalaste un APK Debug en tu celular, registra el token de depuración o usa la versión Release."
+            e is ServiceDisabledException || "has not been used" in fullMsg || "disabled" in fullMsg ->
+                "La API de Firebase AI Logic no está habilitada en el proyecto ($detailTag)."
+            e is InvalidAPIKeyException || "api key" in fullMsg ->
+                "La clave o configuración de google-services.json no coincide con el proyecto ($detailTag)."
+            e is APINotConfiguredException ->
+                "Firebase AI Logic no está configurado correctamente en el proyecto ($detailTag)."
+            e is ContentBlockedException || e is PromptBlockedException ->
+                "El contenido de este fragmento activó un filtro de seguridad del modelo; usa 'Leer local' o el repaso local."
+            e is ResponseStoppedException ->
+                "La respuesta del modelo se cortó por límite de longitud en este lote. Reduce el rango de páginas o reintenta."
+            e is SerializationException ->
+                "Error de formato en la respuesta del modelo ($detailTag). Puedes reintentar este lote."
+            "503" in fullMsg || "unavailable" in fullMsg || "overloaded" in fullMsg || "high demand" in fullMsg ->
+                "El servicio de IA tiene alta demanda temporal (503). Guardamos el avance logrado; reintenta el lote más tarde."
+            "429" in fullMsg || "quota" in fullMsg || "rate limit" in fullMsg || e is QuotaExceededException ->
                 "Se alcanzó el límite temporal de solicitudes. Espera unos segundos y pulsa Reintentar lote."
-            "network" in msg || "unable to resolve" in msg || "connect" in msg ->
+            "network" in fullMsg || "unable to resolve" in fullMsg || "connect" in fullMsg || "unknownhost" in fullMsg ->
                 "Sin conexión estable a internet. Puedes seguir estudiando con el contenido local guardado."
             else ->
-                "No se pudo completar el análisis remoto en este momento. Se conservó el texto y progreso local."
+                "Error remoto ($detailTag). Se conservó el texto y progreso local; revisa 'Ver registros' para más detalle."
         }
     }
 
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        operationName: String,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out; failing over to flash-lite", e)
+            AppDiagnosticLogger.warn(TAG, "$operationName: modelo primario excedió ${PRIMARY_TIMEOUT_MS}ms; usando fallback", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model transient failure; failing over to flash-lite", e)
+            if (!isTransientAiFailure(e)) {
+                AppDiagnosticLogger.error(TAG, "$operationName: error no transitorio en modelo primario", e)
+                throw e
+            }
+            AppDiagnosticLogger.warn(TAG, "$operationName: error transitorio en modelo primario; usando fallback", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        return try {
+            withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppDiagnosticLogger.error(TAG, "$operationName: también falló modelo fallback", e)
+            throw e
+        }
     }
 
     suspend fun indexPdfBatchWithRetry(
@@ -266,6 +314,10 @@ class SenseiAiService {
 
         for (attempt in 0..delays.size) {
             try {
+                AppDiagnosticLogger.info(
+                    TAG,
+                    "Iniciando análisis remoto lote ${batchIndex + 1}/$totalBatches de '$pdfTitle' (págs $startPage-$endPage, texto=${extractedText.length} chars, bitmaps=${samplePageBitmaps.size}, intento=${attempt + 1})"
+                )
                 val promptContent: Content = content {
                     text(
                         """
@@ -286,7 +338,11 @@ class SenseiAiService {
                     }
                 }
 
-                val jsonString = runWithFallback(primaryBatchModel, fallbackBatchModel) { model ->
+                val jsonString = runWithFallback(
+                    primary = primaryBatchModel,
+                    fallback = fallbackBatchModel,
+                    operationName = "Batch ${batchIndex + 1}/$totalBatches"
+                ) { model ->
                     val sb = StringBuilder()
                     model.generateContentStream(promptContent).collect { chunk ->
                         val delta = chunk.text
@@ -296,16 +352,24 @@ class SenseiAiService {
                 }
 
                 if (jsonString.isBlank()) {
-                    throw IllegalStateException("Empty model response")
+                    throw IllegalStateException("El modelo devolvió una respuesta vacía.")
                 }
 
                 val parsed = parseBatchResult(jsonString, startPage, endPage)
+                AppDiagnosticLogger.info(
+                    TAG,
+                    "Lote ${batchIndex + 1}/$totalBatches completado con ${parsed.generatedQuestions.size} preguntas."
+                )
                 return Result.success(parsed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                Log.e(TAG, "Batch ${batchIndex + 1}/$totalBatches attempt $attempt failed", e)
+                AppDiagnosticLogger.error(
+                    TAG,
+                    "Fallo lote ${batchIndex + 1}/$totalBatches (intento ${attempt + 1})",
+                    e
+                )
                 if (!isTransientAiFailure(e) || attempt >= delays.size) {
                     break
                 }
@@ -315,11 +379,11 @@ class SenseiAiService {
             }
         }
 
-        return Result.failure(lastError ?: IllegalStateException("Transient failure"))
+        return Result.failure(lastError ?: IllegalStateException("Error remoto desconocido"))
     }
 
     private fun parseBatchResult(jsonString: String, startPage: Int, endPage: Int): BatchAiResult {
-        val obj = JSONObject(jsonString)
+        val obj = JSONObject(jsonString.trim())
         val chapterTitle = obj.optString("chapterTitle", "Páginas $startPage–$endPage").ifBlank { "Páginas $startPage–$endPage" }
         val summary = obj.optString("summary", "")
         val arr = obj.optJSONArray("questions") ?: JSONArray()
@@ -393,7 +457,7 @@ class SenseiAiService {
         """.trimIndent()
 
         return try {
-            val jsonStr = runWithFallback(primaryEvalModel, fallbackEvalModel) { model ->
+            val jsonStr = runWithFallback(primaryEvalModel, fallbackEvalModel, "Evaluar respuesta") { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk ->
                     val delta = chunk.text
@@ -404,7 +468,7 @@ class SenseiAiService {
             if (jsonStr.isBlank()) {
                 return buildLocalEvaluation(question, userAnswer, personality)
             }
-            val obj = JSONObject(jsonStr)
+            val obj = JSONObject(jsonStr.trim())
             EvaluationFeedback(
                 isCorrect = obj.optBoolean("isCorrect", false),
                 isPartial = obj.optBoolean("isPartial", false),
@@ -420,7 +484,7 @@ class SenseiAiService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "AI evaluation failed, falling back to local evaluator", e)
+            AppDiagnosticLogger.error(TAG, "Evaluación IA falló; usando evaluador local", e)
             buildLocalEvaluation(question, userAnswer, personality)
         }
     }
@@ -448,7 +512,7 @@ class SenseiAiService {
         """.trimIndent()
 
         return try {
-            val jsonStr = runWithFallback(primaryVisualModel, fallbackVisualModel) { model ->
+            val jsonStr = runWithFallback(primaryVisualModel, fallbackVisualModel, "Guía visual interactiva") { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk ->
                     val delta = chunk.text
@@ -461,7 +525,7 @@ class SenseiAiService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Visual guide AI failed, using local visual scheme fallback", e)
+            AppDiagnosticLogger.error(TAG, "Guía visual IA falló; usando esquema local", e)
             buildLocalInteractiveGuide(question, chunkContext)
         }
     }
@@ -471,7 +535,7 @@ class SenseiAiService {
         question: StudyQuestionEntity,
         chunkContext: String
     ): InteractiveVisualGuide {
-        val obj = JSONObject(jsonStr)
+        val obj = JSONObject(jsonStr.trim())
         val nodesArr = obj.optJSONArray("diagramNodes") ?: JSONArray()
         val nodes = (0 until nodesArr.length()).mapNotNull { i ->
             val n = nodesArr.optJSONObject(i) ?: return@mapNotNull null
@@ -538,7 +602,7 @@ class SenseiAiService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Image generation failed", e)
+            AppDiagnosticLogger.error(TAG, "Generación de imagen falló", e)
             Result.failure(Exception(toFriendlySpanishError(e), e))
         }
     }

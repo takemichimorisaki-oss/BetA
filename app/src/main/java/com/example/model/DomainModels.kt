@@ -40,23 +40,23 @@ enum class TtsVoiceProfile(
     STRICT_TUTOR(
         id = "STRICT_TUTOR",
         title = "Tutor Exigente y Directo",
-        subtitle = "Tono grave, firme y cortante",
-        pitch = 0.88f,
-        rateMultiplier = 1.05f
+        subtitle = "Voz firme, clara y natural",
+        pitch = 0.96f,
+        rateMultiplier = 1.00f
     ),
     ANALYTIC_REVIEWER(
         id = "ANALYTIC_REVIEWER",
         title = "Revisora Analítica y Pausada",
-        subtitle = "Dicción clara, pausada y didáctica",
-        pitch = 1.12f,
-        rateMultiplier = 0.92f
+        subtitle = "Voz cálida, pausada y didáctica",
+        pitch = 1.02f,
+        rateMultiplier = 0.94f
     ),
     RAPID_COACH(
         id = "RAPID_COACH",
         title = "Coach de Repaso Rápido",
-        subtitle = "Ágil, rítmica y enfocada en agilidad",
-        pitch = 1.02f,
-        rateMultiplier = 1.18f
+        subtitle = "Voz ágil y expresiva sin sonar robótica",
+        pitch = 1.00f,
+        rateMultiplier = 1.08f
     );
 
     companion object {

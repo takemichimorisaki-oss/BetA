@@ -15,6 +15,8 @@ import com.example.data.local.StudyQuestionEntity
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.TopicEntity
 import com.example.data.local.UserStudyPreferences
+import com.example.data.util.AppDiagnosticLogger
+import com.example.data.util.DiagnosticLogEntry
 import com.example.model.AiPersonality
 import com.example.model.EvaluationFeedback
 import com.example.model.InteractiveVisualGuide
@@ -101,6 +103,10 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
     val ttsActiveMessageId: StateFlow<String?> = tts.activeMessageId
     val ttsReady: StateFlow<Boolean> = tts.isReady
     val ttsError: StateFlow<String?> = tts.ttsError
+    val ttsActiveVoiceLabel: StateFlow<String> = tts.activeVoiceLabel
+    val diagnosticLogs: StateFlow<List<DiagnosticLogEntry>> = AppDiagnosticLogger.logs
+
+    fun clearDiagnosticLogs() = AppDiagnosticLogger.clear()
 
     private val _storageStats = MutableStateFlow(StorageStats(0, 50, 0L, 1_000_000_000L, false))
     val storageStats: StateFlow<StorageStats> = _storageStats.asStateFlow()

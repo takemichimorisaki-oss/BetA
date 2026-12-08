@@ -21,10 +21,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -220,6 +223,7 @@ fun PersonalityAndVoiceSheet(
     preferences: UserStudyPreferences,
     ttsReady: Boolean,
     ttsError: String?,
+    activeVoiceLabel: String,
     onSelectPersonality: (AiPersonality) -> Unit,
     onSetProfanityIntensity: (Int) -> Unit,
     onSelectVoiceProfile: (TtsVoiceProfile) -> Unit,
@@ -313,7 +317,14 @@ fun PersonalityAndVoiceSheet(
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                Text("Módulo de Voces y Lectura (TTS)", style = MaterialTheme.typography.headlineSmall)
+                Column {
+                    Text("Módulo de Voces y Lectura (TTS)", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "Motor activo: $activeVoiceLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             if (!ttsReady && ttsError != null) {
@@ -503,6 +514,60 @@ fun OfflineCapabilitiesDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Entendido") }
+        }
+    )
+}
+
+@Composable
+fun DiagnosticLogsDialog(
+    logs: List<com.example.data.util.DiagnosticLogEntry>,
+    onClearLogs: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val fullText = remember(logs) {
+        if (logs.isEmpty()) "Sin registros todavía. Intenta importar o reintentar un lote PDF para capturar el detalle."
+        else logs.joinToString("\n") { it.formattedLine() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Registros de diagnóstico (${logs.size})") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Aquí se muestran los errores reales de Firebase AI Logic, App Check, PDFs y voz TTS.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = fullText,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(fullText)) }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Copiar")
+                }
+                TextButton(onClick = onClearLogs) { Text("Limpiar") }
+                TextButton(onClick = onDismiss) { Text("Cerrar") }
+            }
         }
     )
 }

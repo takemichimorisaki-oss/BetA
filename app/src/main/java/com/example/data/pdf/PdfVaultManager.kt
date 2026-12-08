@@ -10,6 +10,7 @@ import android.os.StatFs
 import android.provider.OpenableColumns
 import android.util.Log
 import com.example.data.ai.SenseiAiService
+import com.example.data.util.AppDiagnosticLogger
 import com.example.data.local.PdfChunkEntity
 import com.example.data.local.PdfDocumentEntity
 import com.example.data.local.PdfTopicCrossRef
@@ -378,6 +379,7 @@ class PdfVaultManager(
                     )
                 } else {
                     val error = aiResult.exceptionOrNull() ?: IllegalStateException("Error temporal")
+                    AppDiagnosticLogger.error(TAG, "Lote ${batchIdx + 1}/$totalBatches de '${pdf.title}' pausado", error)
                     val friendlyMsg = aiService.toFriendlySpanishError(error)
                     // Also insert fallback local questions for this chunk so studying isn't blocked!
                     val fallbackQs = aiService.buildLocalQuestionsFromChunk(
@@ -412,13 +414,13 @@ class PdfVaultManager(
             clearProgress(pdfId)
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Batch processing error", e)
+            AppDiagnosticLogger.error(TAG, "Error general procesando lotes de '${pdf.title}'", e)
             clearProgress(pdfId)
             dao.updatePdf(
                 (dao.getPdfById(pdfId) ?: pdf).copy(
                     status = PdfStatus.PAUSED_RETRY.id,
                     failedBatchIndex = completedBatches,
-                    statusMessage = "Se guardó el avance ($completedBatches/$totalBatches lotes). Puedes reintentar cuando quieras."
+                    statusMessage = "Error (${AppDiagnosticLogger.describeThrowable(e).take(110)}). Se guardó el avance ($completedBatches/$totalBatches lotes)."
                 )
             )
         } finally {
