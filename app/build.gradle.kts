@@ -55,6 +55,7 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      resValue("string", "firebase_app_check_debug_token", "B42EB84E-68EB-4227-B9A2-55FB8231A4C3")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -67,6 +68,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {

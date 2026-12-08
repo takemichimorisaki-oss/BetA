@@ -14,6 +14,7 @@ private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
+private const val DEBUG_TOKEN_RES = "firebase_app_check_debug_token"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
@@ -39,14 +40,20 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 "$DEBUG_STORE_PREFIX$persistenceKey",
                 Context.MODE_PRIVATE
             )
-            val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
+            val intentDebugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)?.takeIf { it.isNotBlank() }
+            val resDebugToken = run {
+                val resId = context.resources.getIdentifier(DEBUG_TOKEN_RES, "string", context.packageName)
+                if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
+            }
+            val debugToken = intentDebugToken ?: resDebugToken
 
             if (!debugToken.isNullOrEmpty()) {
                 // Synchronous commit() is required before installing DebugAppCheckProviderFactory.
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
-                AppDiagnosticLogger.info(TAG, "App Check debug token inyectado desde Intent y guardado con commit().")
+                val sourceLabel = if (intentDebugToken != null) "Intent ($DEBUG_TOKEN_EXTRA)" else "recurso debug ($DEBUG_TOKEN_RES)"
+                AppDiagnosticLogger.info(TAG, "App Check debug token aplicado desde $sourceLabel y guardado con commit().")
             } else {
                 val existingSecret = prefs.getString(DEBUG_SECRET_KEY, null)
                 val secretInfo = if (!existingSecret.isNullOrBlank()) {
@@ -56,7 +63,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 }
                 AppDiagnosticLogger.warn(
                     TAG,
-                    "APK Debug sin extra FIREBASE_APPCHECK_DEBUG_TOKEN (normal al abrir directo en celular; requiere token de depuración registrado en Firebase Console o APK Release con reCAPTCHA).$secretInfo"
+                    "APK Debug sin token configurado (requiere token de depuración registrado en Firebase Console o APK Release con reCAPTCHA).$secretInfo"
                 )
             }
 
