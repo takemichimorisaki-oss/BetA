@@ -25,6 +25,8 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -220,6 +222,13 @@ class PdfVaultManager(
             }.getOrNull()
 
             for (batchIdx in startFromBatch until totalBatches) {
+                currentCoroutineContext().ensureActive()
+                if (batchIdx > startFromBatch && (batchIdx - startFromBatch) % 4 == 0) {
+                    runCatching { pdDoc?.close() }
+                    pdDoc = runCatching {
+                        PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly())
+                    }.getOrNull()
+                }
                 val batchStartPage = startP + (batchIdx * PAGES_PER_BATCH)
                 val batchEndPage = (batchStartPage + PAGES_PER_BATCH - 1).coerceAtMost(endP)
 

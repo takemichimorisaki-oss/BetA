@@ -55,6 +55,7 @@ import com.example.data.local.TopicEntity
 import com.example.data.local.UserStudyPreferences
 import com.example.model.StorageStats
 import com.example.model.StudyMode
+import com.example.ui.components.CharacterAvatarBadge
 import com.example.ui.components.ConnectivityStatusPill
 import com.example.ui.components.MultiTopicSelectorRow
 import com.example.ui.theme.EmeraldMastery
@@ -176,21 +177,28 @@ fun DojoHomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    CharacterAvatarBadge(
+                        personality = preferences.personality,
+                        size = 48.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Tutor: ${preferences.personality.badgeText} • Voz: ${preferences.voiceProfile.title}",
+                            text = "${preferences.personality.title}",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (preferences.ttsEnabled) {
-                                "Velocidad ${String.format("%.2fx", preferences.ttsSpeechRate)} • Toca para ajustar tono y voz"
+                                "${preferences.voiceProfile.title} • ${String.format("%.2fx", preferences.ttsSpeechRate)}"
                             } else {
-                                "Voz silenciada • Toca para configurar personalidad o voz"
+                                "Voz silenciada • Toca para cambiar personaje o voz"
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(Modifier.width(8.dp))

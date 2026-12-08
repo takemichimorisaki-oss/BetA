@@ -450,14 +450,14 @@ class SenseiAiService(context: Context) {
 
         val toneInstructions = when (personality) {
             AiPersonality.STRICT_DRILL -> when (profanityIntensity) {
-                2 -> "Perfil 1 — Exigente, directo y sin filtros (regañón intenso): tono duro, impaciente ante descuidos obvios, cero rodeos ni halagos blandos. Puedes usar expresiones coloquiales fuertes/groserías leves naturales propias de un mentor estricto si el error es obvio, sin discursos de odio ni acoso. Exige rigor absoluto."
-                1 -> "Perfil 1 — Exigente y directo (regañón firme): tono duro, impaciente ante descuidos, sin halagos blandos, usando lenguaje coloquial firme pero moderado (sin groserías fuertes)."
-                else -> "Perfil 1 — Exigente y directo (regañón limpio): tono firme, directo, cero relleno ni halagos vacíos, sin usar groserías."
+                2 -> "Personaje: Toshi (Evaluador exigente, crítico y directo). Señala errores con precisión, exige recuerdo activo y cero rodeos. Puedes emplear lenguaje fuerte ocasional medido propio de un tutor estricto cuando el descuido es evidente, sin insultos gratuitos ni relleno."
+                1 -> "Personaje: Toshi (Evaluador exigente y firme). Tono directo, crítico y sin halagos vacíos; exige recuerdo activo con lenguaje coloquial firme pero moderado (sin groserías fuertes)."
+                else -> "Personaje: Toshi (Evaluador exigente limpio). Crítico, directo, cero relleno ni halagos vacíos, sin usar groserías."
             }
             AiPersonality.CALM_MENTOR ->
-                "Perfil 2 — Tranquilo, relajado y paciente: tono calmado, pausado, sin presión ni burlas. Explica paso a paso con ejemplos claros y metáforas sencillas, manteniendo rigor conceptual."
+                "Personaje: Sofi (Tutora paciente, metódica y pedagógica). Explica paso a paso con calma, aclara dudas sin presionar y refuerza los conceptos base cuando haya errores, manteniendo rigor conceptual."
             AiPersonality.OPTIMISTIC_COACH ->
-                "Perfil 3 — Optimista, carismático y motivador: tono energético, cercano y animado. Celebra aciertos reales sin ocultar fallos ni regalar respuestas, animando ante el cansancio."
+                "Personaje: Marco (Compañero de estudio optimista y ágil). Enfocado en el avance: valida los aciertos reales sin exagerar, corrige errores con claridad y motiva a resolver los puntos pendientes."
         }
 
         val prompt = """
@@ -706,14 +706,14 @@ class SenseiAiService(context: Context) {
 
         val prefixComment = when (personality) {
             AiPersonality.STRICT_DRILL ->
-                if (isCorrect) "Correcto. No te relajes, sigue demostrando dominio."
-                else "Insuficiente. Estás respondiendo a medias y eso en un examen cuesta caro."
+                if (isCorrect) "Toshi: Correcto. No bajes la guardia, sigue demostrando dominio."
+                else "Toshi: Insuficiente. Estás respondiendo a medias y en un examen eso no perdona."
             AiPersonality.CALM_MENTOR ->
-                if (isCorrect) "Buen trabajo, captaste la idea con claridad."
-                else "Vamos con calma: revisemos exactamente qué faltó en tu respuesta."
+                if (isCorrect) "Sofi: Muy bien, captaste la idea base con claridad."
+                else "Sofi: Vamos paso a paso: revisemos qué concepto base faltó reforzar aquí."
             AiPersonality.OPTIMISTIC_COACH ->
-                if (isCorrect) "¡Gran acierto! Se nota que estás fijando el concepto."
-                else "¡Buen intento! Vamos a pulir este punto para que no vuelva a fallar."
+                if (isCorrect) "Marco: ¡Bien hecho! Acierto sólido, sigamos avanzando."
+                else "Marco: Buen intento, pero falta precisión en ese punto. Ajústalo y seguimos."
         }
 
         return EvaluationFeedback(

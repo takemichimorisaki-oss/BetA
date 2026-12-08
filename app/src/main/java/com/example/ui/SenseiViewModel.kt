@@ -711,6 +711,14 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
 
     // --- Personalities & TTS Controls ---
     fun setPersonality(personality: AiPersonality) {
+        if (preferences.value.syncVoiceWithPersonality) {
+            val mappedVoice = when (personality) {
+                AiPersonality.STRICT_DRILL -> TtsVoiceProfile.STRICT_TUTOR
+                AiPersonality.CALM_MENTOR -> TtsVoiceProfile.ANALYTIC_REVIEWER
+                AiPersonality.OPTIMISTIC_COACH -> TtsVoiceProfile.RAPID_COACH
+            }
+            tts.updateActiveVoiceLabelForProfile(mappedVoice)
+        }
         viewModelScope.launch { prefs.setPersonality(personality) }
     }
 
@@ -719,6 +727,7 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setVoiceProfile(profile: TtsVoiceProfile) {
+        tts.updateActiveVoiceLabelForProfile(profile)
         viewModelScope.launch { prefs.setVoiceProfile(profile) }
     }
 

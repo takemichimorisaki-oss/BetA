@@ -137,10 +137,15 @@ private fun SenseiPinguiApp(viewModel: SenseiViewModel) {
             onSetAutoRead = viewModel::setAutoReadFeedback,
             onSetSyncVoice = viewModel::setSyncVoiceWithPersonality,
             onTestVoice = {
-                viewModel.toggleSpeakMessage(
-                    "voice_preview",
-                    "Soy Sensei Pingüi. Prepárate para estudiar con rigor real y sin relleno."
-                )
+                val sampleLine = when (preferences.voiceProfile) {
+                    com.example.model.TtsVoiceProfile.STRICT_TUTOR ->
+                        "Soy Toshi. Aquí no memorizas a lo tonto: responde con precisión o te lo señalo al instante."
+                    com.example.model.TtsVoiceProfile.ANALYTIC_REVIEWER ->
+                        "Hola, soy Sofi. Vamos a repasar cada concepto paso a paso hasta que lo domines con calma."
+                    com.example.model.TtsVoiceProfile.RAPID_COACH ->
+                        "Qué tal, soy Marco. Vamos con ritmo: valida lo que ya sabes y ataca lo que falta."
+                }
+                viewModel.toggleSpeakMessage("voice_preview", sampleLine)
             },
             onDismiss = { showPersonalitySheet = false }
         )

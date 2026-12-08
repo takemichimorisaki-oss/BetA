@@ -67,9 +67,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TopicEntity
 import com.example.data.local.UserStudyPreferences
+import com.example.model.AiPersonality
 import com.example.model.InteractiveVisualGuide
 import com.example.model.StudyMode
 import com.example.ui.StudySessionUiState
+import com.example.ui.components.CharacterAvatarBadge
 import com.example.ui.components.ConnectivityStatusPill
 import com.example.ui.components.SpeakMessageButton
 import com.example.ui.parseOptionsJson
@@ -155,9 +157,9 @@ fun StudySessionScreen(
                     }
                     ConnectivityStatusPill(isOnline = isOnline, onClick = onOpenConnectivityDialog)
                     OutlinedButton(onClick = onOpenPersonalitySheet) {
-                        Icon(Icons.Default.Psychology, contentDescription = "Personalidad y Voz", modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(preferences.personality.badgeText)
+                        CharacterAvatarBadge(personality = preferences.personality, size = 22.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(preferences.personality.characterName)
                     }
                 }
                 Row(
@@ -351,6 +353,7 @@ fun StudySessionScreen(
                 item {
                     StructuredFeedbackCard(
                         feedback = fb,
+                        personality = preferences.personality,
                         questionId = question.id,
                         followUpAnswer = studyState.followUpAnswer,
                         followUpCheckedMessage = studyState.followUpCheckedMessage,
@@ -429,6 +432,7 @@ private fun FlashcardInteractionCard(
 @Composable
 private fun StructuredFeedbackCard(
     feedback: com.example.model.EvaluationFeedback,
+    personality: AiPersonality,
     questionId: Long,
     followUpAnswer: String,
     followUpCheckedMessage: String?,
@@ -456,20 +460,23 @@ private fun StructuredFeedbackCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(
-                        imageVector = if (feedback.isCorrect) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
-                        contentDescription = null,
-                        tint = headerColor
-                    )
-                    Text(
-                        text = when {
-                            feedback.isCorrect -> "Correcto (${feedback.scorePercent}%)"
-                            feedback.isPartial -> "Incompleto / Impreciso (${feedback.scorePercent}%)"
-                            else -> "Incorrecto (${feedback.scorePercent}%)"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        color = headerColor
-                    )
+                    CharacterAvatarBadge(personality = personality, size = 40.dp)
+                    Column {
+                        Text(
+                            text = when {
+                                feedback.isCorrect -> "Correcto (${feedback.scorePercent}%)"
+                                feedback.isPartial -> "Incompleto (${feedback.scorePercent}%)"
+                                else -> "Incorrecto (${feedback.scorePercent}%)"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = headerColor
+                        )
+                        Text(
+                            text = "${personality.characterName} • ${personality.voiceGenderLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 SpeakMessageButton(
                     messageId = "feedback_$questionId",

@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -26,8 +29,13 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
+import com.example.R
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -67,6 +75,35 @@ import com.example.model.AiPersonality
 import com.example.model.TtsVoiceProfile
 import com.example.ui.theme.EmeraldMastery
 import com.example.ui.theme.SenseiGold
+
+fun AiPersonality.avatarDrawableRes(): Int = when (this) {
+    AiPersonality.STRICT_DRILL -> R.drawable.img_avatar_toshi_1796763828229
+    AiPersonality.CALM_MENTOR -> R.drawable.img_avatar_sofi_1796763828010
+    AiPersonality.OPTIMISTIC_COACH -> R.drawable.img_avatar_marco
+}
+
+fun TtsVoiceProfile.avatarDrawableRes(): Int = when (this) {
+    TtsVoiceProfile.STRICT_TUTOR -> R.drawable.img_avatar_toshi_1796763828229
+    TtsVoiceProfile.ANALYTIC_REVIEWER -> R.drawable.img_avatar_sofi_1796763828010
+    TtsVoiceProfile.RAPID_COACH -> R.drawable.img_avatar_marco
+}
+
+@Composable
+fun CharacterAvatarBadge(
+    personality: AiPersonality,
+    size: Dp = 48.dp,
+    modifier: Modifier = Modifier
+) {
+    Image(
+        painter = painterResource(id = personality.avatarDrawableRes()),
+        contentDescription = "Avatar de ${personality.characterName}",
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+    )
+}
 
 @Composable
 fun ConnectivityStatusPill(
@@ -244,10 +281,10 @@ fun PersonalityAndVoiceSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Personalidad de Sensei Pingüi", style = MaterialTheme.typography.headlineSmall)
+                Text("Tutores y Personalidades", style = MaterialTheme.typography.headlineSmall)
             }
             Text(
-                text = "Cambia el tono del corrector en cualquier momento. El rigor conceptual y el formato (a/b/c) se mantienen en los 3 perfiles.",
+                text = "Elige entre Toshi (Voz Masculina 1), Sofi (Voz Femenina) y Marco (Voz Masculina 2). El rigor conceptual y el formato (a/b/c) se mantienen en los 3 perfiles.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -269,16 +306,18 @@ fun PersonalityAndVoiceSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(selected = selected, onClick = { onSelectPersonality(profile) })
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(profile.title, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(6.dp))
+                        CharacterAvatarBadge(personality = profile, size = 54.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(profile.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = MaterialTheme.shapes.extraSmall
                                 ) {
                                     Text(
-                                        text = profile.badgeText,
+                                        text = profile.voiceGenderLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
@@ -296,11 +335,11 @@ fun PersonalityAndVoiceSheet(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val intensityLabel = when (preferences.profanityIntensity) {
-                            2 -> "Nivel 2: Sin filtros (lenguaje coloquial fuerte ocasional)"
-                            1 -> "Nivel 1: Firme coloquial (moderado)"
-                            else -> "Nivel 0: Estricto sin groserías"
+                            2 -> "Nivel 2: Exigente sin filtros (lenguaje fuerte ocasional medido)"
+                            1 -> "Nivel 1: Crítico firme (coloquial moderado)"
+                            else -> "Nivel 0: Estricto limpio (sin groserías)"
                         }
-                        Text("Intensidad del modo regañón", style = MaterialTheme.typography.titleMedium)
+                        Text("Intensidad de Toshi", style = MaterialTheme.typography.titleMedium)
                         Text(intensityLabel, style = MaterialTheme.typography.bodyMedium)
                         Slider(
                             value = preferences.profanityIntensity.toFloat(),
@@ -318,9 +357,9 @@ fun PersonalityAndVoiceSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                 Column {
-                    Text("Módulo de Voces y Lectura (TTS)", style = MaterialTheme.typography.headlineSmall)
+                    Text("Voces (2 Masculinas • 1 Femenina)", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Motor activo: $activeVoiceLabel",
+                        "Activa: $activeVoiceLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -358,7 +397,7 @@ fun PersonalityAndVoiceSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Vincular voz a la personalidad", style = MaterialTheme.typography.bodyLarge)
+                Text("Vincular voz al personaje elegido", style = MaterialTheme.typography.bodyLarge)
                 Switch(checked = preferences.syncVoiceWithPersonality, onCheckedChange = onSetSyncVoice)
             }
 
@@ -374,7 +413,16 @@ fun PersonalityAndVoiceSheet(
                 ) {
                     Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = selected, onClick = { onSelectVoiceProfile(voice) })
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Image(
+                            painter = painterResource(id = voice.avatarDrawableRes()),
+                            contentDescription = "Voz de ${voice.characterName}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(voice.title, style = MaterialTheme.typography.titleMedium)
                             Text(voice.subtitle, style = MaterialTheme.typography.bodyMedium)

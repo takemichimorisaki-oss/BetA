@@ -1,28 +1,41 @@
 package com.example.model
 
+enum class TtsGender(val label: String) {
+    MALE("Masculina"),
+    FEMALE("Femenina")
+}
+
 enum class AiPersonality(
     val id: String,
+    val characterName: String,
     val title: String,
     val subtitle: String,
-    val badgeText: String
+    val badgeText: String,
+    val voiceGenderLabel: String
 ) {
     STRICT_DRILL(
         id = "STRICT_DRILL",
-        title = "Exigente y sin filtros",
-        subtitle = "Duro, directo, cero rodeos ante descuidos obvios.",
-        badgeText = "Regañón"
+        characterName = "Toshi",
+        title = "Toshi • Evaluador exigente",
+        subtitle = "Crítico, directo y sin rodeos; exige recuerdo activo y usa lenguaje fuerte ocasional medido.",
+        badgeText = "Toshi",
+        voiceGenderLabel = "Voz Masculina 1"
     ),
     CALM_MENTOR(
         id = "CALM_MENTOR",
-        title = "Tranquilo y paciente",
-        subtitle = "Pausado, paso a paso, con ejemplos claros y sin presión.",
-        badgeText = "Sereno"
+        characterName = "Sofi",
+        title = "Sofi • Tutora paciente",
+        subtitle = "Metódica y pedagógica: explica paso a paso y refuerza los conceptos base sin presionar.",
+        badgeText = "Sofi",
+        voiceGenderLabel = "Voz Femenina"
     ),
     OPTIMISTIC_COACH(
         id = "OPTIMISTIC_COACH",
-        title = "Optimista y motivador",
-        subtitle = "Energético y cercano; celebra aciertos reales sin ocultar fallos.",
-        badgeText = "Motivador"
+        characterName = "Marco",
+        title = "Marco • Compañero optimista",
+        subtitle = "Motivador y ágil: valida aciertos reales sin exagerar y empuja a resolver lo pendiente.",
+        badgeText = "Marco",
+        voiceGenderLabel = "Voz Masculina 2"
     );
 
     companion object {
@@ -32,6 +45,8 @@ enum class AiPersonality(
 
 enum class TtsVoiceProfile(
     val id: String,
+    val characterName: String,
+    val gender: TtsGender,
     val title: String,
     val subtitle: String,
     val pitch: Float,
@@ -39,24 +54,30 @@ enum class TtsVoiceProfile(
 ) {
     STRICT_TUTOR(
         id = "STRICT_TUTOR",
-        title = "Tutor Exigente y Directo",
-        subtitle = "Voz firme, clara y natural",
-        pitch = 0.96f,
-        rateMultiplier = 1.00f
+        characterName = "Toshi",
+        gender = TtsGender.MALE,
+        title = "Toshi • Voz Masculina 1 (Firme)",
+        subtitle = "Timbre masculino grave y marcado, ritmo directo",
+        pitch = 0.87f,
+        rateMultiplier = 0.99f
     ),
     ANALYTIC_REVIEWER(
         id = "ANALYTIC_REVIEWER",
-        title = "Revisora Analítica y Pausada",
-        subtitle = "Voz cálida, pausada y didáctica",
-        pitch = 1.02f,
-        rateMultiplier = 0.94f
+        characterName = "Sofi",
+        gender = TtsGender.FEMALE,
+        title = "Sofi • Voz Femenina (Clara)",
+        subtitle = "Timbre femenino calmado, pausado y didáctico",
+        pitch = 1.07f,
+        rateMultiplier = 0.93f
     ),
     RAPID_COACH(
         id = "RAPID_COACH",
-        title = "Coach de Repaso Rápido",
-        subtitle = "Voz ágil y expresiva sin sonar robótica",
-        pitch = 1.00f,
-        rateMultiplier = 1.08f
+        characterName = "Marco",
+        gender = TtsGender.MALE,
+        title = "Marco • Voz Masculina 2 (Ágil)",
+        subtitle = "Segundo timbre masculino, tono medio y cadencia más ágil",
+        pitch = 0.98f,
+        rateMultiplier = 1.09f
     );
 
     companion object {
