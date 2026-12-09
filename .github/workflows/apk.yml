@@ -30,13 +30,23 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
-            echo "app/google-services.json decodificado desde el secreto GOOGLE_SERVICES_JSON_BASE64."
+            TRIMMED="$(printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | sed 's/^[[:space:]]*//')"
+            if [[ "$TRIMMED" == \{* ]]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" > app/google-services.json
+              echo "app/google-services.json guardado directamente como JSON."
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
+              echo "app/google-services.json decodificado desde Base64."
+            fi
           fi
           if [ ! -s app/google-services.json ]; then
-            echo "::error::Falta app/google-services.json. Sube el archivo o configura el secreto GOOGLE_SERVICES_JSON_BASE64 en GitHub Secrets."
+            echo "::error::Falta app/google-services.json. Sube el archivo o configura el secreto GOOGLE_SERVICES_JSON_B64 en GitHub Secrets."
             exit 1
           fi
+          python3 -m json.tool app/google-services.json > /dev/null || {
+            echo "::error::app/google-services.json no es un JSON válido. Revisa el secreto GOOGLE_SERVICES_JSON_B64 o el archivo en tu repo."
+            exit 1
+          }
 
       - name: Preparar firma de prueba
         env:
