@@ -65,14 +65,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.LiveOralExamUiState
 import com.example.data.local.TopicEntity
 import com.example.data.local.UserStudyPreferences
 import com.example.model.AiPersonality
 import com.example.model.InteractiveVisualGuide
 import com.example.model.StudyMode
+import com.example.model.TtsVoiceProfile
 import com.example.ui.StudySessionUiState
 import com.example.ui.components.CharacterAvatarBadge
 import com.example.ui.components.ConnectivityStatusPill
+import com.example.ui.components.PenguinFishPill
 import com.example.ui.components.SpeakMessageButton
 import com.example.ui.parseOptionsJson
 import com.example.ui.theme.EmeraldMastery
@@ -81,6 +84,7 @@ import com.example.ui.theme.SenseiGold
 @Composable
 fun StudySessionScreen(
     studyState: StudySessionUiState,
+    liveOralState: LiveOralExamUiState,
     preferences: UserStudyPreferences,
     topics: List<TopicEntity>,
     isOnline: Boolean,
@@ -99,6 +103,13 @@ fun StudySessionScreen(
     onAnswerVideoCheckpoint: (Int) -> Unit,
     onSelectVideoStep: (Int) -> Unit,
     onToggleSpeak: (String, String) -> Unit,
+    onSelectVoiceProfile: (TtsVoiceProfile) -> Unit,
+    onStartLiveOral: () -> Unit,
+    onStopLiveOral: () -> Unit,
+    onToggleLiveMicMute: () -> Unit,
+    onSendLiveNudge: (String) -> Unit,
+    onRecordLiveOralTurn: (Boolean) -> Unit,
+    onFinishLiveOralExam: () -> Unit,
     onOpenPersonalitySheet: () -> Unit,
     onOpenConnectivityDialog: () -> Unit,
     onRetryFailedTopics: (Set<Long>) -> Unit,
@@ -127,6 +138,25 @@ fun StudySessionScreen(
             failedTopicsSummary = summary.failedTopicsSummary,
             failedTopicIds = studyState.failedTopicIdsInSession,
             onRetryFailedTopics = onRetryFailedTopics,
+            onExitSession = onExitSession,
+            modifier = modifier
+        )
+        return
+    }
+
+    if (studyState.mode == StudyMode.LIVE_ORAL_EXAM) {
+        LiveOralExamPanel(
+            liveState = liveOralState,
+            preferences = preferences,
+            isOnline = isOnline,
+            onSelectVoiceProfile = onSelectVoiceProfile,
+            onStartLiveConnection = onStartLiveOral,
+            onStopLiveConnection = onStopLiveOral,
+            onToggleMicMute = onToggleLiveMicMute,
+            onSendNudge = onSendLiveNudge,
+            onRecordOralTurn = onRecordLiveOralTurn,
+            onFinishOralExam = onFinishLiveOralExam,
+            onOpenConnectivityDialog = onOpenConnectivityDialog,
             onExitSession = onExitSession,
             modifier = modifier
         )
@@ -164,17 +194,25 @@ fun StudySessionScreen(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         "${studyState.mode.title} • $topicName",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        "Pregunta ${studyState.currentIndex + 1} / ${studyState.questions.size}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PenguinFishPill()
+                        Text(
+                            "Pregunta ${studyState.currentIndex + 1} / ${studyState.questions.size}",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
                 LinearProgressIndicator(
                     progress = { ((studyState.currentIndex + 1).toFloat() / studyState.questions.size.coerceAtLeast(1)) },
@@ -922,7 +960,7 @@ private fun EmptyStudyLaunchState(
         Spacer(Modifier.height(6.dp))
         Text(
             if (topics.isEmpty()) "Crea un tema o importa tus PDFs en Biblioteca para generar preguntas de estudio activo."
-            else "Selecciona uno o varios temas en el Dojo y elige Recuerdo Activo, Tarjetas o Simulacro.",
+            else "Selecciona uno o varios temas en el Dojo y elige Examen Oral en Vivo, Recuerdo Activo, Tarjetas o Simulacro.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

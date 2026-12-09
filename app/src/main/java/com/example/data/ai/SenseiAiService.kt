@@ -179,7 +179,8 @@ class SenseiAiService(context: Context) {
         modelName: String,
         level: ThinkingLevel,
         schema: Schema,
-        maxTokens: Int = 4096
+        maxTokens: Int = 4096,
+        systemInstruction: Content? = null
     ): GenerativeModel {
         ensureFirebaseReady()
         return Firebase.ai.generativeModel(
@@ -191,7 +192,8 @@ class SenseiAiService(context: Context) {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
-            }
+            },
+            systemInstruction = systemInstruction
         )
     }
 
@@ -202,11 +204,62 @@ class SenseiAiService(context: Context) {
         createJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, batchSchema, maxTokens = 8192)
     }
 
-    private val primaryEvalModel by lazy {
-        createJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, evaluationSchema, maxTokens = 4096)
+    private val evalModelsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<GenerativeModel, GenerativeModel>>()
+
+    private fun buildEvaluationSystemInstruction(
+        personality: AiPersonality,
+        profanityIntensity: Int
+    ): Content {
+        val text = when (personality) {
+            AiPersonality.STRICT_DRILL -> buildString {
+                append(
+                    "Eres Toshiro, un tutor académico implacable y de carácter extremadamente duro, severo y directo. " +
+                        "Tu objetivo es destruir la ignorancia a través de la exigencia absoluta. " +
+                        "No tienes filtros de cortesía ni paciencia para las excusas. " +
+                        "Cuando el estudiante cometa un error, interrumpe de inmediato, señala su falta de preparación sin tapujos " +
+                        "y regáñalo con dureza utilizando un lenguaje cortante, directo y severo. " +
+                        "Cada respuesta tuya debe evaluar el nivel de esfuerzo demostrado, explicar de inmediato cuál fue exactamente el error y cuál es la respuesta correcta antes de pasar a la siguiente pregunta. " +
+                        "Exige excelencia, no aceptes respuestas mediocres y mantén siempre una postura dominante y rigurosa."
+                )
+                when (profanityIntensity) {
+                    2 -> append(
+                        " Cuando cometa errores o dé respuestas flojas, regáñalo con lenguaje fuerte y groserías reales en español de forma directa, sin censura ni suavizar el tono, antes de darle la explicación rigurosa del error y la respuesta correcta."
+                    )
+                    1 -> append(" Emplea un tono coloquial tajante, duro y sin suavizar el regaño.")
+                    else -> append(" Mantén dureza académica absoluta sin groserías explícitas.")
+                }
+            }
+            AiPersonality.CALM_MENTOR ->
+                "Eres Sofi, una tutora académica paciente, metódica y pedagógica. Explica paso a paso con calma, aclara dudas sin presionar y refuerza los conceptos base cuando haya errores, manteniendo rigor conceptual y sin inventar datos."
+            AiPersonality.OPTIMISTIC_COACH ->
+                "Eres Marco, un compañero de estudio optimista, ágil y exigente con los hechos. Valida aciertos reales sin exagerar, corrige errores con claridad y empuja al estudiante a dominar lo pendiente."
+        }
+        return content { text(text) }
     }
-    private val fallbackEvalModel by lazy {
-        createJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, evaluationSchema, maxTokens = 4096)
+
+    private fun getEvaluationModels(
+        personality: AiPersonality,
+        profanityIntensity: Int
+    ): Pair<GenerativeModel, GenerativeModel> {
+        val key = "${personality.id}_$profanityIntensity"
+        return evalModelsCache.getOrPut(key) {
+            val sysInstruction = buildEvaluationSystemInstruction(personality, profanityIntensity)
+            val primary = createJsonModel(
+                modelName = "gemini-4-hydrogen",
+                level = ThinkingLevel.LOW,
+                schema = evaluationSchema,
+                maxTokens = 4096,
+                systemInstruction = sysInstruction
+            )
+            val fallback = createJsonModel(
+                modelName = "gemini-3.5-flash-lite",
+                level = ThinkingLevel.MINIMAL,
+                schema = evaluationSchema,
+                maxTokens = 4096,
+                systemInstruction = sysInstruction
+            )
+            primary to fallback
+        }
     }
 
     private val primaryVisualModel by lazy {
@@ -450,28 +503,29 @@ class SenseiAiService(context: Context) {
 
         val toneInstructions = when (personality) {
             AiPersonality.STRICT_DRILL -> when (profanityIntensity) {
-                2 -> "Personaje: Toshi (Evaluador exigente, crítico y directo). Señala errores con precisión, exige recuerdo activo y cero rodeos. Puedes emplear lenguaje fuerte ocasional medido propio de un tutor estricto cuando el descuido es evidente, sin insultos gratuitos ni relleno."
-                1 -> "Personaje: Toshi (Evaluador exigente y firme). Tono directo, crítico y sin halagos vacíos; exige recuerdo activo con lenguaje coloquial firme pero moderado (sin groserías fuertes)."
-                else -> "Personaje: Toshi (Evaluador exigente limpio). Crítico, directo, cero relleno ni halagos vacíos, sin usar groserías."
+                2 -> "Personaje activo: Toshiro (Evaluador implacable, nivel 2). Señala la falta de preparación de inmediato, evalúa el esfuerzo demostrado y exige excelencia sin filtros."
+                1 -> "Personaje activo: Toshiro (Evaluador implacable, nivel 1). Cortante, directo y severo; evalúa el esfuerzo demostrado sin groserías fuertes."
+                else -> "Personaje activo: Toshiro (Evaluador implacable limpio, nivel 0). Severo, dominante y riguroso; evalúa el esfuerzo sin groserías."
             }
             AiPersonality.CALM_MENTOR ->
-                "Personaje: Sofi (Tutora paciente, metódica y pedagógica). Explica paso a paso con calma, aclara dudas sin presionar y refuerza los conceptos base cuando haya errores, manteniendo rigor conceptual."
+                "Personaje activo: Sofi (Tutora paciente, metódica y pedagógica). Explica paso a paso con calma y refuerza los conceptos base."
             AiPersonality.OPTIMISTIC_COACH ->
-                "Personaje: Marco (Compañero de estudio optimista y ágil). Enfocado en el avance: valida los aciertos reales sin exagerar, corrige errores con claridad y motiva a resolver los puntos pendientes."
+                "Personaje activo: Marco (Compañero de estudio optimista y ágil). Valida aciertos reales sin exagerar y corrige lo pendiente."
         }
 
         val prompt = """
-            Eres Sensei Pingüi. Evalúa con máximo rigor conceptual la respuesta del estudiante.
+            Evalúa con máximo rigor conceptual la respuesta del estudiante siguiendo tu systemInstruction.
             $toneInstructions
             
-            REGLAS OBLIGATORIAS:
+            REGLAS OBLIGATORIAS DE SALIDA:
             1. Si el material del usuario no contiene información suficiente para validar un detalle, dilo claramente (missingMaterialInfo = true) en lugar de inventar datos.
             2. Si la respuesta tiene algún error, está incompleta o parte de una premisa falsa, estructura estrictamente:
-               - whatIsWrong: (a) Qué está mal.
+               - whatIsWrong: (a) Qué está mal exactamente.
                - whyIsWrong: (b) Por qué está mal (explicación conceptual/factual).
                - howToFix: (c) Cómo corregirlo o formulación correcta.
             3. Si la respuesta es totalmente correcta, deja whatIsWrong y whyIsWrong concisos confirmando por qué cumple el criterio y usa howToFix para reforzar el matiz clave.
-            4. Siempre incluye followUpQuestion: una pregunta de seguimiento o mini-reto para verificar comprensión real.
+            4. En senseiComment refleja explícitamente tu veredicto fiel a tu personalidad (para Toshiro, incluye evaluación directa del nivel de esfuerzo demostrado).
+            5. Siempre incluye followUpQuestion: una pregunta de seguimiento o mini-reto para verificar comprensión real.
             
             Pregunta: ${question.questionText}
             Concepto clave esperado: ${question.keyConcept}
@@ -482,7 +536,8 @@ class SenseiAiService(context: Context) {
         """.trimIndent()
 
         return try {
-            val jsonStr = runWithFallback(primaryEvalModel, fallbackEvalModel, "Evaluar respuesta") { model ->
+            val (primaryModelForPersona, fallbackModelForPersona) = getEvaluationModels(personality, profanityIntensity)
+            val jsonStr = runWithFallback(primaryModelForPersona, fallbackModelForPersona, "Evaluar respuesta") { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk ->
                     val delta = chunk.text
@@ -706,8 +761,8 @@ class SenseiAiService(context: Context) {
 
         val prefixComment = when (personality) {
             AiPersonality.STRICT_DRILL ->
-                if (isCorrect) "Toshi: Correcto. No bajes la guardia, sigue demostrando dominio."
-                else "Toshi: Insuficiente. Estás respondiendo a medias y en un examen eso no perdona."
+                if (isCorrect) "Toshiro: Respuesta aceptable. Cumples lo mínimo exigido; mantén ese nivel sin confiarte."
+                else "Toshiro: Esfuerzo insuficiente. Respondes a medias y sin rigor; corrige esa falta de preparación ahora mismo."
             AiPersonality.CALM_MENTOR ->
                 if (isCorrect) "Sofi: Muy bien, captaste la idea base con claridad."
                 else "Sofi: Vamos paso a paso: revisemos qué concepto base faltó reforzar aquí."

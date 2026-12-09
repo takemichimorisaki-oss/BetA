@@ -17,13 +17,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -32,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -53,11 +58,16 @@ import com.example.data.local.ErrorHistoryEntity
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.TopicEntity
 import com.example.data.local.UserStudyPreferences
+import com.example.model.AuthUserState
 import com.example.model.StorageStats
 import com.example.model.StudyMode
 import com.example.ui.components.CharacterAvatarBadge
 import com.example.ui.components.ConnectivityStatusPill
+import com.example.ui.components.LocalPenguinMascotActions
+import com.example.ui.components.LocalPenguinMascotState
 import com.example.ui.components.MultiTopicSelectorRow
+import com.example.ui.components.PenguinFishPill
+import com.example.ui.components.PenguinMascotCanvas
 import com.example.ui.theme.EmeraldMastery
 import com.example.ui.theme.SenseiGold
 import java.text.SimpleDateFormat
@@ -70,6 +80,7 @@ fun DojoHomeScreen(
     selectedTopicIds: Set<Long>,
     storageStats: StorageStats,
     preferences: UserStudyPreferences,
+    authState: AuthUserState,
     errorHistory: List<ErrorHistoryEntity>,
     recentSessions: List<StudySessionEntity>,
     isOnline: Boolean,
@@ -78,6 +89,8 @@ fun DojoHomeScreen(
     onOpenNewTopicDialog: () -> Unit,
     onStartStudyMode: (StudyMode) -> Unit,
     onOpenPersonalitySheet: () -> Unit,
+    onOpenPaletteSheet: () -> Unit,
+    onOpenAccountActions: () -> Unit,
     onOpenConnectivityDialog: () -> Unit,
     onOpenLibraryTab: () -> Unit,
     onMarkErrorResolved: (Long) -> Unit,
@@ -132,16 +145,22 @@ fun DojoHomeScreen(
                                 isOnline = isOnline,
                                 onClick = onOpenConnectivityDialog
                             )
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = MaterialTheme.shapes.small
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "${storageStats.pdfCount}/${storageStats.maxPdfLimit} PDFs",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                PenguinFishPill()
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = "${storageStats.pdfCount}/${storageStats.maxPdfLimit} PDFs",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -160,6 +179,40 @@ fun DojoHomeScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Account & Dynamic Color Palette Bar
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onOpenAccountActions,
+                    modifier = Modifier.weight(1f).testTag("home_account_button")
+                ) {
+                    Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (authState.isSignedIn) authState.displayName else "Invitado (Local)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onOpenPaletteSheet,
+                    modifier = Modifier.testTag("open_palette_sheet_button")
+                ) {
+                    Icon(Icons.Default.Palette, contentDescription = "Paleta de colores", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = preferences.colorPalette.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -214,6 +267,93 @@ fun DojoHomeScreen(
             }
         }
 
+        // Penguin Mascot Status, Feeding & Rewards Card (reads Compose Context directly, independent of Toshiro)
+        item {
+            val mascot = LocalPenguinMascotState.current
+            val mascotActions = LocalPenguinMascotActions.current
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PenguinMascotCanvas(
+                            outfit = mascot.equippedOutfit,
+                            accessory = mascot.equippedAccessory,
+                            happinessLevel = mascot.happinessLevel,
+                            size = 62.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "Pingüi • ${mascot.fishCount} peces (${mascot.moodLabel})",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Mascota independiente • ${mascot.equippedOutfit.title} • ${mascot.equippedAccessory.title}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Saciedad ${mascot.hungerLevel}%", style = MaterialTheme.typography.labelSmall)
+                                LinearProgressIndicator(
+                                    progress = { mascot.hungerLevel / 100f },
+                                    modifier = Modifier.weight(1f).height(5.dp)
+                                )
+                                Text("Ánimo ${mascot.happinessLevel}%", style = MaterialTheme.typography.labelSmall, color = EmeraldMastery)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = mascotActions.onFeedPenguin,
+                            enabled = mascot.fishCount >= 1,
+                            modifier = Modifier.weight(1f).testTag("home_feed_penguin_button")
+                        ) {
+                            Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Alimentar (-1 🐟)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = mascotActions.onCareForPenguin,
+                            modifier = Modifier.testTag("home_care_penguin_button")
+                        ) {
+                            Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF43F5E), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Mimar")
+                        }
+                        OutlinedButton(
+                            onClick = mascotActions.onOpenWardrobe,
+                            modifier = Modifier.testTag("open_penguin_wardrobe_button")
+                        ) {
+                            Text("Armario")
+                        }
+                    }
+                }
+            }
+        }
+
         // Multi-Topic Selector
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -229,7 +369,7 @@ fun DojoHomeScreen(
             }
         }
 
-        // 3 Study Modes
+        // 4 Study Modes (including Live Oral Exam)
         item {
             Text("Elige tu entrenamiento", style = MaterialTheme.typography.headlineSmall)
         }
@@ -237,12 +377,22 @@ fun DojoHomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 StudyModeLaunchCard(
+                    title = StudyMode.LIVE_ORAL_EXAM.title,
+                    description = StudyMode.LIVE_ORAL_EXAM.description,
+                    badge = if (isOnline) "En vivo • PCM baja latencia" else "Requiere red",
+                    badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    icon = Icons.Default.RecordVoiceOver,
+                    primary = true,
+                    testTag = "launch_live_oral_exam",
+                    onClick = { onStartStudyMode(StudyMode.LIVE_ORAL_EXAM) }
+                )
+                StudyModeLaunchCard(
                     title = StudyMode.ACTIVE_STUDY.title,
                     description = StudyMode.ACTIVE_STUDY.description,
                     badge = if (isOnline) "IA + Local" else "Fallback Local",
                     badgeColor = MaterialTheme.colorScheme.primaryContainer,
                     icon = Icons.Default.AutoAwesome,
-                    primary = true,
+                    primary = false,
                     testTag = "launch_active_study",
                     onClick = { onStartStudyMode(StudyMode.ACTIVE_STUDY) }
                 )

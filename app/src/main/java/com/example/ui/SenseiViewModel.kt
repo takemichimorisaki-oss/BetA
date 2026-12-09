@@ -1,11 +1,14 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.ai.LiveOralExamUiState
 import com.example.data.backup.BackupExportSummary
 import com.example.data.local.ErrorHistoryEntity
 import com.example.data.local.PdfChunkEntity
@@ -18,21 +21,30 @@ import com.example.data.local.UserStudyPreferences
 import com.example.data.util.AppDiagnosticLogger
 import com.example.data.util.DiagnosticLogEntry
 import com.example.model.AiPersonality
+import com.example.model.AppColorPalette
+import com.example.model.AuthUserState
 import com.example.model.EvaluationFeedback
 import com.example.model.InteractiveVisualGuide
 import com.example.model.PdfBatchProgress
+import com.example.model.PenguinAccessory
+import com.example.model.PenguinMascotState
+import com.example.model.PenguinOutfit
 import com.example.model.StorageStats
 import com.example.model.StudyMode
 import com.example.model.TtsVoiceProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.math.roundToInt
 
@@ -62,7 +74,11 @@ data class StudySessionUiState(
     val currentVideoStepIdx: Int = 0,
     val isVideoPlaying: Boolean = false,
     val checkpointSelectedOption: Int? = null,
-    val checkpointBranchFeedback: String? = null
+    val checkpointBranchFeedback: String? = null,
+    // Reward deduplication inside session
+    val rewardedQuestionIds: Set<Long> = emptySet(),
+    val rewardedFollowUpIds: Set<Long> = emptySet(),
+    val rewardedCheckpointKeys: Set<String> = emptySet()
 )
 
 data class PdfViewerState(
@@ -78,10 +94,13 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
     private val dao = container.dao
     private val prefs = container.preferences
     private val ai = container.aiService
+    private val liveOral = container.liveOralExamManager
     private val vault = container.pdfVault
     private val tts = container.ttsManager
     private val backup = container.backupManager
     private val network = container.networkMonitor
+    private val authRepo = container.authRepository
+    private val cloudProfileRepo = container.cloudProfileRepository
 
     val topics: StateFlow<List<TopicEntity>> = dao.observeTopics()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -96,8 +115,51 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val preferences: StateFlow<UserStudyPreferences> = prefs.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserStudyPreferences())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserStudyPreferences())
 
+    private val _lastPenguinRewardNotice = MutableStateFlow<String?>(null)
+    val penguinState: StateFlow<PenguinMascotState> = combine(
+        prefs.penguinMascotFlow,
+        _lastPenguinRewardNotice
+    ) { mascot, notice ->
+        mascot.copy(lastRewardNotice = notice)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PenguinMascotState())
+
+    private val _authStatusFlags = MutableStateFlow(Triple(false, false, null as String?)) // isBusy, isSyncing, error
+    val authState: StateFlow<AuthUserState> = combine(
+        authRepo.observeAuthUser(),
+        prefs.preferencesFlow,
+        _authStatusFlags
+    ) { firebaseUser, userPrefs, flags ->
+        val (busy, syncing, err) = flags
+        if (firebaseUser != null) {
+            AuthUserState(
+                isSignedIn = true,
+                isGuestMode = false,
+                hasChosenSessionMode = true,
+                uid = firebaseUser.uid,
+                displayName = firebaseUser.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante Google",
+                email = firebaseUser.email,
+                isAuthBusy = busy,
+                isSyncingCloud = syncing,
+                authError = err
+            )
+        } else {
+            AuthUserState(
+                isSignedIn = false,
+                isGuestMode = userPrefs.isGuestModeChosen,
+                hasChosenSessionMode = userPrefs.isGuestModeChosen,
+                uid = null,
+                displayName = "Invitado (Local)",
+                email = null,
+                isAuthBusy = busy,
+                isSyncingCloud = false,
+                authError = err
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AuthUserState())
+
+    val liveOralState: StateFlow<LiveOralExamUiState> = liveOral.uiState
     val activeBatchProgress: StateFlow<Map<Long, PdfBatchProgress>> = vault.activeProgress
     val isOnline: StateFlow<Boolean> = network.isOnline
     val ttsActiveMessageId: StateFlow<String?> = tts.activeMessageId
@@ -130,9 +192,104 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
     val exportPreview: StateFlow<BackupExportSummary?> = _exportPreview.asStateFlow()
 
     private val processingJobs = mutableMapOf<Long, Job>()
+    private var cloudSyncJob: Job? = null
 
     init {
         refreshStorageStats()
+        observeSignedInCloudSync()
+    }
+
+    private fun observeSignedInCloudSync() {
+        cloudSyncJob?.cancel()
+        cloudSyncJob = viewModelScope.launch {
+            authRepo.observeAuthUser().collectLatest { user ->
+                if (user == null) return@collectLatest
+                _authStatusFlags.update { it.copy(second = true) }
+                cloudProfileRepo.ensureOrSyncProfile(
+                    uid = user.uid,
+                    displayName = user.displayName ?: "Estudiante Sensei",
+                    email = user.email,
+                    localPrefs = preferences.value,
+                    localMascot = penguinState.value
+                )
+                cloudProfileRepo.observeProfile(user.uid).collectLatest { cloudProfile ->
+                    _authStatusFlags.update { it.copy(second = false) }
+                    if (cloudProfile != null) {
+                        prefs.applyCloudProfilePreferences(
+                            paletteId = cloudProfile.colorPaletteId,
+                            personalityId = cloudProfile.personalityId,
+                            voiceId = cloudProfile.voiceProfileId,
+                            fishCount = cloudProfile.fishCount,
+                            totalFishEarned = cloudProfile.totalFishEarned,
+                            outfitId = cloudProfile.mascotOutfitId,
+                            accessoryId = cloudProfile.mascotAccessoryId,
+                            hunger = cloudProfile.mascotHunger,
+                            happiness = cloudProfile.mascotHappiness
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncCurrentPreferencesToCloud() {
+        val user = authRepo.currentUser ?: return
+        viewModelScope.launch {
+            cloudProfileRepo.pushPreferencesUpdate(
+                uid = user.uid,
+                prefs = preferences.value,
+                mascot = penguinState.value
+            )
+        }
+    }
+
+    // --- Google Auth & Guest Mode ---
+    fun signInWithGoogle(activity: Activity) {
+        viewModelScope.launch {
+            _authStatusFlags.value = Triple(true, false, null)
+            val res = authRepo.signInWithGoogle(activity)
+            if (res.isSuccess) {
+                val user = res.getOrThrow()
+                _authStatusFlags.value = Triple(false, false, null)
+                showBanner("Bienvenido, ${user.displayName ?: user.email ?: "Estudiante"}. Perfil sincronizado con Google.")
+            } else {
+                val msg = res.exceptionOrNull()?.message ?: "No se pudo iniciar sesión con Google."
+                _authStatusFlags.value = Triple(false, false, msg)
+                showBanner(msg)
+            }
+        }
+    }
+
+    fun continueAsGuest() {
+        viewModelScope.launch {
+            prefs.setGuestModeChosen(true)
+            _authStatusFlags.update { it.copy(third = null) }
+            showBanner("Modo Invitado activo: todos tus datos y paleta se guardan localmente en tu teléfono.")
+        }
+    }
+
+    fun signOutToAccountChooser(context: Context) {
+        viewModelScope.launch {
+            cloudSyncJob?.cancel()
+            withContext(NonCancellable) {
+                authRepo.signOut(context)
+                prefs.setGuestModeChosen(false)
+            }
+            observeSignedInCloudSync()
+            showBanner("Sesión cerrada. Puedes entrar con Google o como Invitado.")
+        }
+    }
+
+    fun clearAuthError() {
+        _authStatusFlags.update { it.copy(third = null) }
+    }
+
+    // --- Dynamic Color Palette ---
+    fun setColorPalette(palette: AppColorPalette) {
+        viewModelScope.launch {
+            prefs.setColorPalette(palette)
+            syncCurrentPreferencesToCloud()
+        }
     }
 
     fun refreshStorageStats() {
@@ -320,18 +477,22 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
         _pdfViewerState.value = PdfViewerState()
     }
 
-    // --- Active Study, Flashcards & Exam Simulation ---
+    // --- Active Study, Live Oral Exam, Flashcards & Exam Simulation ---
     fun startStudySession(mode: StudyMode, overrideTopicIds: Set<Long>? = null) {
         viewModelScope.launch {
             val chosenIds = (overrideTopicIds ?: _selectedTopicIds.value).ifEmpty {
                 topics.value.map { it.id }.toSet()
             }
-            if (chosenIds.isEmpty()) {
+            if (chosenIds.isEmpty() && mode != StudyMode.LIVE_ORAL_EXAM) {
                 showBanner("Primero crea al menos un tema o importa un PDF para estudiar.")
                 return@launch
             }
-            val prioritized = dao.getPrioritizedQuestionsForTopics(chosenIds.toList())
-            if (prioritized.isEmpty()) {
+            val prioritized = if (chosenIds.isNotEmpty()) {
+                dao.getPrioritizedQuestionsForTopics(chosenIds.toList())
+            } else {
+                emptyList()
+            }
+            if (prioritized.isEmpty() && mode != StudyMode.LIVE_ORAL_EXAM) {
                 showBanner("Aún no hay preguntas generadas en los temas seleccionados. Espera a que termine un lote o agrega apuntes.")
                 return@launch
             }
@@ -346,11 +507,79 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
                 questions = sessionQuestions,
                 currentIndex = 0
             )
-            val firstQ = sessionQuestions.first()
-            val p = preferences.value
-            if (p.ttsEnabled && p.autoReadFeedback && mode == StudyMode.ACTIVE_STUDY) {
-                tts.speak("question_${firstQ.id}", firstQ.questionText, p.voiceProfile, p.ttsSpeechRate)
+            if (mode != StudyMode.LIVE_ORAL_EXAM && sessionQuestions.isNotEmpty()) {
+                val firstQ = sessionQuestions.first()
+                val p = preferences.value
+                if (p.ttsEnabled && p.autoReadFeedback && mode == StudyMode.ACTIVE_STUDY) {
+                    tts.speak("question_${firstQ.id}", firstQ.questionText, p.voiceProfile, p.ttsSpeechRate)
+                }
             }
+        }
+    }
+
+    fun startLiveOralExamConnection() {
+        if (!isOnline.value) {
+            showBanner("El Examen Oral en Vivo requiere conexión a internet para streaming de audio bidireccional.")
+            return
+        }
+        val st = _studyState.value
+        val p = preferences.value
+        val topicMap = topics.value.associateBy { it.id }
+        val topicNames = st.selectedTopicIds.mapNotNull { topicMap[it]?.name }
+            .ifEmpty { topics.value.map { it.name } }
+        liveOral.startLiveExam(
+            personality = p.personality,
+            profanityIntensity = p.profanityIntensity,
+            voiceProfile = p.voiceProfile,
+            topicNames = topicNames,
+            sampleQuestions = st.questions
+        )
+    }
+
+    fun stopLiveOralExamConnection() {
+        liveOral.stopLiveExam()
+    }
+
+    fun toggleLiveMicMute() {
+        liveOral.toggleMicMute()
+    }
+
+    fun sendLiveOralNudge(text: String) {
+        liveOral.sendTextNudge(text)
+    }
+
+    fun recordLiveOralTurn(isCorrect: Boolean) {
+        liveOral.recordOralTurnResult(isCorrect)
+        if (isCorrect) {
+            awardFish(1, "Respuesta oral correcta")
+        }
+    }
+
+    fun finishLiveOralExamSession() {
+        val oral = liveOral.uiState.value
+        liveOral.stopLiveExam()
+        val asked = oral.questionsAskedCount.coerceAtLeast(1)
+        val correct = oral.correctOralCount
+        val score = ((correct.toFloat() / asked.toFloat()) * 100f).roundToInt()
+        val topicMap = topics.value.associateBy { it.id }
+        val topicSummary = _studyState.value.selectedTopicIds.mapNotNull { topicMap[it]?.name }.joinToString(", ")
+
+        val sessionEntity = StudySessionEntity(
+            mode = StudyMode.LIVE_ORAL_EXAM.id,
+            topicNamesSummary = topicSummary.ifBlank { "Examen Oral en Vivo" },
+            totalQuestions = asked,
+            correctCount = correct,
+            scorePercent = score,
+            failedTopicsSummary = ""
+        )
+        viewModelScope.launch {
+            if (oral.questionsAskedCount > 0) {
+                dao.insertSession(sessionEntity)
+                if (score >= 80 && oral.questionsAskedCount >= 3) {
+                    awardFish(5, "Bono por alto rendimiento en Examen Oral (${score}%)")
+                }
+            }
+            _studyState.update { it.copy(completedSessionSummary = sessionEntity) }
         }
     }
 
@@ -455,13 +684,20 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
                 val updatedExamMap = st.examAnswersCorrect + (question.id to feedback.isCorrect)
                 val updatedFailedTopics = if (feedback.isCorrect) st.failedTopicIdsInSession else st.failedTopicIdsInSession + question.topicId
 
+                // Exact Fish Economy: +1 fish per correct answer
+                val earnedFish = if (question.id !in st.rewardedQuestionIds && feedback.isCorrect) 1 else 0
+                if (earnedFish > 0) {
+                    awardFish(earnedFish, "Respuesta correcta")
+                }
+
                 _studyState.update {
                     it.copy(
                         questions = updatedQuestions,
                         isEvaluating = false,
                         feedback = feedback,
                         examAnswersCorrect = updatedExamMap,
-                        failedTopicIdsInSession = updatedFailedTopics
+                        failedTopicIdsInSession = updatedFailedTopics,
+                        rewardedQuestionIds = if (earnedFish > 0) it.rewardedQuestionIds + question.id else it.rewardedQuestionIds
                     )
                 }
 
@@ -499,13 +735,19 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
         }
         val q = st.questions.getOrNull(st.currentIndex)
         val ok = ans.length >= 10
+        val earnedFollowUp = ok && q != null && q.id !in st.rewardedFollowUpIds
+        if (earnedFollowUp && q != null) {
+            awardFish(1, "Mini-reto verificado")
+        }
         _studyState.update {
             it.copy(
                 followUpCheckedMessage = if (ok) {
-                    "Verificación registrada para \"${q?.keyConcept ?: "el concepto"}\". Sigue manteniendo ese nivel de precisión."
+                    val fishNote = if (earnedFollowUp) " (+1 pez)" else ""
+                    "Verificación registrada para \"${q?.keyConcept ?: "el concepto"}\"$fishNote. Sigue manteniendo ese nivel de precisión."
                 } else {
                     "Respuesta demasiado corta: asegúrate de explicar la causa y no solo una palabra."
-                }
+                },
+                rewardedFollowUpIds = if (earnedFollowUp && q != null) it.rewardedFollowUpIds + q.id else it.rewardedFollowUpIds
             )
         }
     }
@@ -528,10 +770,15 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
             dao.recordTopicAttempt(question.topicId, if (remembered) 0 else 1)
             val nextFailed = if (remembered) st.failedTopicIdsInSession else st.failedTopicIdsInSession + question.topicId
             val nextExamMap = st.examAnswersCorrect + (question.id to remembered)
+            val earnedFlashcard = remembered && question.id !in st.rewardedQuestionIds
+            if (earnedFlashcard) {
+                awardFish(1, "Tarjeta dominada")
+            }
             _studyState.update {
                 it.copy(
                     examAnswersCorrect = nextExamMap,
-                    failedTopicIdsInSession = nextFailed
+                    failedTopicIdsInSession = nextFailed,
+                    rewardedQuestionIds = if (earnedFlashcard) it.rewardedQuestionIds + question.id else it.rewardedQuestionIds
                 )
             }
             nextQuestion()
@@ -586,12 +833,17 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
         )
         viewModelScope.launch {
             dao.insertSession(sessionEntity)
+            // +5 fish bonus for high performance (>= 80%) or successful completed exam
+            if (score >= 80 || (st.mode == StudyMode.EXAM_SIMULATION && score >= 70)) {
+                awardFish(5, "Bono de alto rendimiento (${score}%)")
+            }
             _studyState.update { it.copy(completedSessionSummary = sessionEntity) }
         }
     }
 
     fun exitStudySession() {
         tts.stop()
+        liveOral.stopLiveExam()
         _studyState.value = StudySessionUiState()
     }
 
@@ -681,8 +933,15 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
         val st = _studyState.value
         val step = st.visualGuide?.videoSteps?.getOrNull(st.currentVideoStepIdx) ?: return
         val isCorrect = optionIdx == step.correctOptionIndex
+        val qId = st.questions.getOrNull(st.currentIndex)?.id ?: 0L
+        val cpKey = "${qId}_${st.currentVideoStepIdx}"
+        val earnCp = isCorrect && cpKey !in st.rewardedCheckpointKeys
+        if (earnCp) {
+            awardFish(1, "Punto de control visual")
+        }
         val branchMsg = if (isCorrect) {
-            "Rama de avance: ${step.masteryBranchTip}"
+            val suffix = if (earnCp) " (+1 pez)" else ""
+            "Rama de avance$suffix: ${step.masteryBranchTip}"
         } else {
             "Bifurcación correctiva: ${step.remedialBranchExplanation}"
         }
@@ -690,7 +949,8 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 isVideoPlaying = false,
                 checkpointSelectedOption = optionIdx,
-                checkpointBranchFeedback = branchMsg
+                checkpointBranchFeedback = branchMsg,
+                rewardedCheckpointKeys = if (earnCp) it.rewardedCheckpointKeys + cpKey else it.rewardedCheckpointKeys
             )
         }
     }
@@ -719,7 +979,10 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
             }
             tts.updateActiveVoiceLabelForProfile(mappedVoice)
         }
-        viewModelScope.launch { prefs.setPersonality(personality) }
+        viewModelScope.launch {
+            prefs.setPersonality(personality)
+            syncCurrentPreferencesToCloud()
+        }
     }
 
     fun setProfanityIntensity(level: Int) {
@@ -728,7 +991,10 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setVoiceProfile(profile: TtsVoiceProfile) {
         tts.updateActiveVoiceLabelForProfile(profile)
-        viewModelScope.launch { prefs.setVoiceProfile(profile) }
+        viewModelScope.launch {
+            prefs.setVoiceProfile(profile)
+            syncCurrentPreferencesToCloud()
+        }
     }
 
     fun setTtsEnabled(enabled: Boolean) {
@@ -759,6 +1025,74 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
 
     fun markErrorResolved(errorId: Long) {
         viewModelScope.launch { dao.markErrorResolved(errorId) }
+    }
+
+    // --- Independent Penguin Mascot, Feeding & Care Actions ---
+    private fun awardFish(amount: Int, reason: String) {
+        if (amount <= 0) return
+        viewModelScope.launch {
+            val balance = prefs.addFish(amount)
+            val label = if (amount == 1) "pez" else "peces"
+            _lastPenguinRewardNotice.value = "+$amount $label para Pingüi por $reason (Total: $balance)"
+            syncCurrentPreferencesToCloud()
+        }
+    }
+
+    fun feedPenguin() {
+        viewModelScope.launch {
+            val res = prefs.feedPenguin(fishCost = 1)
+            if (res.isSuccess) {
+                val st = res.getOrThrow()
+                _lastPenguinRewardNotice.value = "¡Pingüi comió 1 pez! Saciedad ${st.hungerLevel}% • Felicidad ${st.happinessLevel}%"
+                syncCurrentPreferencesToCloud()
+            } else {
+                showBanner(res.exceptionOrNull()?.message ?: "No se pudo alimentar a Pingüi.")
+            }
+        }
+    }
+
+    fun careForPenguin() {
+        viewModelScope.launch {
+            val happiness = prefs.careForPenguin()
+            _lastPenguinRewardNotice.value = "Cuidaste a Pingüi ♥ Felicidad al $happiness%"
+            syncCurrentPreferencesToCloud()
+        }
+    }
+
+    fun clearPenguinRewardNotice() {
+        _lastPenguinRewardNotice.value = null
+    }
+
+    fun buyOrEquipOutfit(outfit: PenguinOutfit) {
+        viewModelScope.launch {
+            val res = prefs.buyOrEquipOutfit(outfit)
+            if (res.isSuccess) {
+                val bought = res.getOrDefault(false)
+                showBanner(
+                    if (bought) "¡Desbloqueaste y equipaste '${outfit.title}' para Pingüi!"
+                    else "Pingüi ahora viste '${outfit.title}'."
+                )
+                syncCurrentPreferencesToCloud()
+            } else {
+                showBanner(res.exceptionOrNull()?.message ?: "No se pudo equipar la ropa.")
+            }
+        }
+    }
+
+    fun buyOrEquipAccessory(accessory: PenguinAccessory) {
+        viewModelScope.launch {
+            val res = prefs.buyOrEquipAccessory(accessory)
+            if (res.isSuccess) {
+                val bought = res.getOrDefault(false)
+                showBanner(
+                    if (bought) "¡Desbloqueaste y equipaste '${accessory.title}' para Pingüi!"
+                    else "Pingüi ahora usa '${accessory.title}'."
+                )
+                syncCurrentPreferencesToCloud()
+            } else {
+                showBanner(res.exceptionOrNull()?.message ?: "No se pudo equipar el accesorio.")
+            }
+        }
     }
 
     // --- Manual Export / Import Backup ---
@@ -803,6 +1137,7 @@ class SenseiViewModel(private val container: AppContainer) : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
+        liveOral.release()
         tts.release()
     }
 

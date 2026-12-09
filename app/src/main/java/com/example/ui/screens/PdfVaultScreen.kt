@@ -76,6 +76,7 @@ import com.example.model.PdfBatchProgress
 import com.example.model.PdfStatus
 import com.example.model.StorageStats
 import com.example.ui.PdfViewerState
+import com.example.ui.components.PenguinFishPill
 import com.example.ui.theme.EmeraldMastery
 import com.example.ui.theme.SenseiGold
 
@@ -201,13 +202,19 @@ fun PdfVaultScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Bóveda Local de PDFs", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "${storageStats.pdfCount} / ${storageStats.maxPdfLimit}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (storageStats.pdfCount >= storageStats.maxPdfLimit) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary
-                        )
+                        Text("Bóveda Local de PDFs", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PenguinFishPill()
+                            Text(
+                                "${storageStats.pdfCount} / ${storageStats.maxPdfLimit}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (storageStats.pdfCount >= storageStats.maxPdfLimit) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                     LinearProgressIndicator(
                         progress = { (storageStats.pdfCount.toFloat() / storageStats.maxPdfLimit).coerceIn(0f, 1f) },

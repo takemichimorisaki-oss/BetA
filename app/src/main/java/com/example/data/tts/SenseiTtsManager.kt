@@ -300,9 +300,38 @@ class SenseiTtsManager(context: Context) : TextToSpeech.OnInitListener {
         engine.setPitch(finalPitch)
         engine.setSpeechRate(finalRate)
 
+        // Low-latency chunked streaming: split into short natural sentences so audio begins immediately
+        val sentences = splitIntoLowLatencyChunks(naturalText)
         _activeMessageId.value = messageId
         val params = Bundle()
-        engine.speak(naturalText, TextToSpeech.QUEUE_FLUSH, params, messageId)
+        sentences.forEachIndexed { index, chunk ->
+            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val chunkUtteranceId = if (index == sentences.lastIndex) messageId else "${messageId}_part_$index"
+            engine.speak(chunk, queueMode, params, chunkUtteranceId)
+        }
+    }
+
+    private fun splitIntoLowLatencyChunks(text: String): List<String> {
+        val rawParts = text.split(Regex("(?<=[.!?])\\s+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (rawParts.isEmpty()) return listOf(text)
+        // Keep first chunk short so TTS begins speaking with minimal latency
+        val result = mutableListOf<String>()
+        var current = StringBuilder()
+        for (part in rawParts) {
+            if (result.isEmpty() && current.isEmpty()) {
+                result.add(part)
+            } else if (current.length + part.length < 180) {
+                if (current.isNotEmpty()) current.append(' ')
+                current.append(part)
+            } else {
+                if (current.isNotEmpty()) result.add(current.toString())
+                current = StringBuilder(part)
+            }
+        }
+        if (current.isNotEmpty()) result.add(current.toString())
+        return result.ifEmpty { listOf(text) }
     }
 
     fun stop() {
